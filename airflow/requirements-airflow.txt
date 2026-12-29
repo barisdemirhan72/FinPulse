@@ -1,0 +1,13 @@
+# Airflow imajının İÇİNDEKİ ayrı sanal ortama (pipeline-venv) kurulan paketler.
+# Airflow'un kendi paketlerinden ayrı tutulur: pandas/numpy sürümleri Airflow ile çakışmasın diye.
+yfinance
+pandas
+numpy
+SQLAlchemy>=2.0
+psycopg2-binary
+python-dotenv
+scikit-learn
+lightgbm
+# Model v2 (Keras MLP). tensorflow-cpu: GPU'suz, daha küçük paket.
+tensorflow-cpu>=2.16
+keras>=3.0

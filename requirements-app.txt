@@ -1,0 +1,4 @@
+# Faz 9 web arayüzü ve sohbet için ek paketler (ana requirements.txt'e EK olarak kur):
+#   pip install -r requirements-app.txt
+Flask>=3.0
+anthropic

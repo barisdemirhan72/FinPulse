@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FinPulse · Akıllı Yatırım ve Analiz Aracı</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='logo.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Fin<span class="brand">Pulse</span><img class="logo" src="{{ url_for('static', filename='logo.svg') }}" alt=""></h1>
+    <p class="sub">Akıllı Yatırım ve Analiz Aracı · Yatırım tavsiyesi değildir.</p>
+  </div>
+  <div class="top-right">
+    <span id="conn" class="badge muted">bağlanıyor…</span>
+    <button id="guide-open" class="btn" type="button">📖 Rehber</button>
+    <button id="refresh" class="btn" type="button">Yenile</button>
+  </div>
+</header>
+{% if not readonly %}
+<div class="warn">Uygulama yönetici veritabanı kullanıcısıyla bağlı. Güvenlik için salt okunur kullanıcı öner: <code>python scripts/create_readonly_user.py</code></div>
+{% endif %}
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="panel" role="tab">Panel</button>
+  <button class="tab" data-tab="portfolio" role="tab">Portföy Laboratuvarı</button>
+  <button class="tab" data-tab="chat" role="tab">Sohbet</button>
+</nav>
+<main>
+  <section id="tab-panel" class="panel active">
+    <nav class="jump" aria-label="Bölümler">
+      <a href="#s-market">1 · Canlı piyasa</a><a href="#s-forecast">2 · Gelecek tahminleri</a><a href="#s-test">3 · Canlı test</a><a href="#s-analysis">4 · Analiz</a>
+    </nav>
+
+    <h2 class="sec" id="s-market">1) Canlı piyasa</h2>
+    <div class="card">
+      <div class="card-head"><h2>Anlık fiyatlar <span class="muted">(gün içi, gecikmeli · Yahoo)</span> <span id="qt-time" class="muted small"></span></h2>
+        <button class="btn csv" type="button" data-csv="quotes">⬇ CSV</button></div>
+      <p class="help">30 saniyede bir yenilenir. Sadece takip içindir, <b>tahmin değildir</b>. Borsa İstanbul ve vadeli işlemler ~15 dk gecikmeli olabilir; piyasa kapalıysa son işlem fiyatı görünür.</p>
+      <div id="pn-quotes" class="scroll"></div>
+    </div>
+
+    <h2 class="sec" id="s-forecast">2) Gelecek tahminleri</h2>
+    <div id="pn-cards" class="cards"></div>
+    <div class="card">
+      <div class="card-head"><h2>Bir sonraki işlem günü için sinyaller</h2><button class="btn csv" type="button" data-csv="signals">⬇ CSV</button></div>
+      <p class="help">Bir varlığın adına tıklayınca son 10 gün ve haberler açılır. "Güvenilirlik" geçmiş testlerde modelin ne kadar tuttuğunu gösterir; kısa vadeli yön tahmini zordur, düşük çıkması normaldir.</p>
+      <div id="pn-signals" class="scroll"></div>
+    </div>
+
+    <h2 class="sec" id="s-test">3) Canlı test sonuçları</h2>
+    <div class="card">
+      <div class="card-head"><h2>Tahminlerimiz tuttu mu? <span class="muted">(gerçekten ileriye dönük)</span></h2><button class="btn csv" type="button" data-csv="test">⬇ CSV</button></div>
+      <p class="help">Önceden yazılan tahminler, sonradan gelen gerçek sonuçla karşılaştırılır. Varlık, hedef ve model seç. Az sayıda tahminle kesin hüküm verilemez.</p>
+      <div class="controls">
+        <label>Varlık <select id="lt-ticker"></select></label>
+        <label>Hedef <select id="lt-target"><option value="up">Günlük yön (yarın)</option><option value="week">Haftalık yön (5 gün)</option><option value="vol">Oynaklık seviyesi (5 gün)</option><option value="breakout">Büyük hareket</option></select></label>
+        <label>Model <select id="lt-model"></select></label>
+        <label>Başlangıç <input type="date" id="lt-since"></label>
+      </div>
+      <div id="lt-out"></div>
+    </div>
+
+    <h2 class="sec" id="s-analysis">4) Analiz</h2>
+    <div class="card">
+      <h2>Model sonuçları <span class="muted">(geçmiş veride sınama)</span></h2>
+      <div class="seg" id="md-seg" role="group"><button class="active" data-t="up" type="button">Yön (yarın yükselir mi?)</button><button data-t="week" type="button">Haftalık yön (5 gün)</button><button data-t="vol" type="button">Oynaklık seviyesi (5 gün)</button><button data-t="breakout" type="button">Büyük hareket</button></div>
+      <p class="help">Dengeli doğruluk %50 = yazı-tura; üstü modelin gerçekten bir şey öğrendiği anlamına gelir. TP ve TN büyük, FP ve FN küçük olmalı.</p>
+      <div id="pn-models" class="scroll"></div>
+    </div>
+
+    <div class="card">
+      <h2>Karışıklık matrisi <span class="muted">(geçmiş veride sınama)</span></h2>
+      <p class="help">Modelin tahmini ile gerçekte olan yan yana. Yeşil kutular doğru tahminler, kırmızılar yanlış.</p>
+      <div class="controls">
+        <label>Varlık <select id="cf-ticker"></select></label>
+        <label>Model <select id="cf-model"></select></label>
+        <label>Hedef <select id="cf-target"><option value="up">Günlük yön (yarın)</option><option value="week">Haftalık yön (5 gün)</option><option value="vol">Oynaklık seviyesi (5 gün)</option><option value="breakout">Büyük hareket</option></select></label>
+      </div>
+      <div id="cf-out"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Anomaliler <span class="muted">(olağandışı hareketler)</span></h2><button class="btn csv" type="button" data-csv="anomalies">⬇ CSV</button></div>
+      <p class="help">Bir varlığın kendi geçmişine göre alışılmadık davrandığı günler: ani fiyat şoku, hacim patlaması, durağan fiyat, veri boşluğu. Model değil, istatistik kuralları kullanılır.</p>
+      <div id="pn-anom" class="scroll"></div>
+    </div>
+
+    <details class="card fold">
+      <summary>İşlem günlüğü <span class="muted">(pipeline'ın yaptığı son işlemler)</span></summary>
+      <div id="pn-log" class="scroll"></div>
+    </details>
+
+    <div class="live-widget">
+      <div id="live-pop" class="live-pop" hidden><div id="live-box" class="live-box"><span class="muted">Pipeline durumu okunuyor…</span></div></div>
+      <button id="live-toggle" class="live-toggle" type="button" aria-expanded="false" aria-controls="live-pop"><span id="live-dot" class="dot"></span><span id="live-text">Pipeline</span></button>
+    </div>
+  </section>
+
+  <section id="tab-portfolio" class="panel">
+    <div class="note"><strong>Portföy Laboratuvarı — parayı riske atmadan dene.</strong> Varlıkları seç, her birine sanal bir tutar yaz;
+      aynı portföyle geçmişte 1 gün, 1 hafta ve 1 ayda neler yaşanabileceğini (kötü / tipik / iyi senaryo) gör.
+      Hesap son ~3 yılın gerçek fiyat hareketlerine bakar; bir tahmin değil, "geçmişte böyle olmuş" aralığıdır.</div>
+    <div class="grid2 pf-grid">
+      <div class="card"><h2>1) Varlıklarını seç</h2>
+        <div id="pf-assets" class="pf-assets"></div>
+        <div class="controls pf-actions"><span id="pf-total" class="muted"></span>
+          <button id="pf-reset" class="btn" type="button">Temizle</button>
+          <button id="pf-example" class="btn" type="button">Örnek portföy</button></div>
+        <p class="muted small">Tutarlar sanal birimdir (₺ gibi düşün). Her varlığın getirisi kendi fiyatından hesaplanır; kur farkı dahil değildir.</p>
+      </div>
+      <div class="card"><h2>2) Süreyi seç ve sonucu gör</h2>
+        <div class="seg" id="pf-seg" role="group"><button class="active" data-h="1 gün" type="button">1 gün</button><button data-h="1 hafta" type="button">1 hafta</button><button data-h="1 ay" type="button">1 ay</button></div>
+        <div id="pf-msg" class="muted">Soldan en az bir varlık seç.</div>
+        <div id="pf-cards" class="cards pf-cards"></div>
+        <div id="pf-text" class="pf-text"></div>
+      </div>
+    </div>
+    <div id="pf-results" hidden>
+      <div class="grid2">
+        <div class="card"><h2>Geçmişte bu portföy bu sürede ne kadar kazandırıp kaybettirmiş? <span class="muted">(çubuk = dönem sayısı)</span></h2><div id="pf-hist" class="chart"></div></div>
+        <div class="card"><h2>Bu portföyü 1 yıl önce kursaydın <span class="muted">(değer, sanal)</span></h2><div id="pf-line" class="chart"></div></div>
+      </div>
+      <div class="card"><h2>Varlık varlık dağılım <span class="muted">(seçili süre)</span></h2><div id="pf-table" class="scroll"></div></div>
+    </div>
+  </section>
+
+  <section id="tab-chat" class="panel">
+    <div class="chat card">
+      <h2><img class="logo sm" src="{{ url_for('static', filename='logo.svg') }}" alt="">FinPulse Asistan</h2>
+      <div id="chat-status" class="note"></div>
+      <div id="chat-log" class="chat-log" aria-live="polite"></div>
+      <div class="chips" id="chat-chips"></div>
+      <form id="chat-form" class="chat-form" autocomplete="off">
+        <input id="chat-input" type="text" maxlength="1000" placeholder="Örn. Bu hafta dolarda yükseliş bekleniyor mu? / Tesla hakkında ne biliyorsun?">
+        <button class="btn primary" type="submit" id="chat-send">Gönder</button>
+      </form>
+      <p class="muted small">Takip edilen varlıklar için cevaplar projenin verisinden gelir; başka hisse/varlıklar için güncel fiyat ve haber başlıkları anlık çekilir.</p>
+    </div>
+  </section>
+</main>
+<dialog id="asset-dlg" aria-labelledby="asset-title">
+  <div class="guide-head"><h2 id="asset-title"></h2><button id="asset-close" class="btn" type="button" aria-label="Kapat">✕</button></div>
+  <div class="guide-body" id="asset-body"></div>
+</dialog>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="guide-head"><h2 id="guide-title"><img class="logo sm" src="{{ url_for('static', filename='logo.svg') }}" alt="">Yeni başlayanlar için mini rehber</h2><button id="guide-close" class="btn" type="button" aria-label="Kapat">✕</button></div>
+  <div class="guide-body" id="guide-body">
+    <details open><summary>Olasılık (%76) ne demek?</summary><p>"Yarın yükselme olasılığı %76" = modelin baktığı verilere benzeyen 100 günün yaklaşık 76'sında fiyat ertesi gün yükselmiş demektir. Kesin bir söz değildir; %50'ye yakınsa model "bilmiyorum" diyor demektir.</p></details>
+    <details><summary>Büyük hareket (kırılma) nedir?</summary><p>Yön değil <em>dalga</em> ölçüsüdür. Bir varlığın ertesi gün, son haftalardaki normal oynamasının yaklaşık 2 katından fazla hareket etmesi (yukarı ya da aşağı). "Yüksek" ise yarın sakin bir gün beklenmiyor, fiyat sert oynayabilir.</p></details>
+    <details><summary>Baseline (karşılaştırma tabanı) nedir?</summary><p>Hiç zeka kullanmadan, "geçmişte hangi sonuç daha sık olduysa hep onu söyle" kuralıdır. Örnek: dolar günlerin %64'ünde yükselmişse, "hep yükselir" demek zaten %64 tutar. Bir model bunu geçemiyorsa gerçekten bir şey öğrenmemiş sayılır. Tabloda "baseline'ı geçti mi? Hayır" = yön tahminine çok güvenme.</p></details>
+    <details><summary>Model karnesi / doğruluk</summary><p>Modeli geçmiş günlerde, o günün geleceğini bilmeden sınadık. Doğruluk = tahminlerin yüzde kaçının tuttuğu. Tek başına yüksek görünmesi yetmez; baseline ile kıyaslanır.</p></details>
+    <details><summary>Volatilite (oynaklık)</summary><p>Fiyatın günlük ne kadar inip çıktığı. Yüksekse hem kazanç hem kayıp ihtimali büyür. Bitcoin genelde altından daha oynaktır.</p></details>
+    <details><summary>RSI, ortalamalar, Bollinger, MACD</summary><p><strong>RSI</strong>: 0–100 arası; 70 üstü "fazla yükselmiş", 30 altı "fazla düşmüş" ipucu verir. <strong>SMA</strong>: son 20/50 günün ortalama fiyatı; fiyat üstündeyse eğilim yukarı sayılır. <strong>Bollinger bantları</strong>: fiyatın normalde gezindiği şerit. <strong>MACD</strong>: kısa ve uzun ortalamaların farkı; eğilimin hızlandığını/yavaşladığını gösterir. Hepsi geçmişe bakar, gelecek garantisi vermez.</p></details>
+    <details><summary>1 hafta / 1 ay "olası aralık" ne demek?</summary><p>Bunlar makine öğrenmesi tahmini değil. Son ~3 yılda bu varlık 1 haftada (ya da 1 ayda) genelde ne kadar hareket etmiş sorusunun cevabıdır: kötü senaryo (en kötü %10'luk dilim sınırı), tipik, iyi senaryo (en iyi %10'luk dilim sınırı). Aralığın dışına çıkmak mümkündür.</p></details>
+    <details><summary>Portföy Laboratuvarı nasıl çalışır?</summary><p>Seçtiğin tutarlarla portföyü geçmişte her başlangıç gününe koyup 1 gün / 1 hafta / 1 ay sonrasını ölçer, sonuçları kötüden iyiye sıralar. Sanal paradır; hiçbir işlem yapılmaz.</p></details>
+    <details><summary>Sohbet botu ne yapabilir?</summary><p>Takip ettiğimiz 16 varlık hakkında sorabilirsin, ayrıca Tesla, Nvidia gibi başka varlıkların son durumunu ve haber başlıklarını da anlık çeker (onlar için tahmin modelimiz yok).</p></details>
+  </div>
+</dialog>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

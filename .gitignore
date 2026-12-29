@@ -1,0 +1,20 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.duckdb
+data/
+logs/
+.vscode/
+.idea/
+
+# gizli ayarlar ve üretilen dosyalar
+.env.*
+!.env.example
+reports/
+*.dump
+yedek*.sql
+*.pbix
+*.zip
+*.docx

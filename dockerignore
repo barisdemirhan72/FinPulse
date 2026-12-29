@@ -1,0 +1,13 @@
+.venv/
+.git/
+.env
+__pycache__/
+*.pyc
+logs/
+reports/
+data/
+*.pbix
+*.zip
+airflow/
+.vscode/
+.idea/

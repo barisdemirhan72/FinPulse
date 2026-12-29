@@ -1,0 +1,132 @@
+# PostgreSQL (Faz 0) + Airflow (Faz 7) + web arayüzü (Faz 9).
+# Değişkenler (${...}) aynı klasördeki .env dosyasından otomatik okunur.
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: borsa_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      TZ: Europe/Istanbul
+    ports:
+      # Bilgisayarındaki 5433 -> container içindeki 5432.
+      # 5433 seçtik çünkü Windows'ta başka bir PostgreSQL kuruluysa 5432 çakışır.
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      # Veriler container silinse de kaybolmasın diye "named volume" içinde tutulur.
+      - pgdata:/var/lib/postgresql/data
+      # Bu klasördeki .sql dosyaları, veritabanı İLK oluşturulurken alfabetik sırayla çalışır.
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Hafif kurulum: tek container içinde web arayüzü + zamanlayıcı (scheduler), LocalExecutor.
+  # Ders projesi için yeterli ve bellek dostu (yaklaşık 1,5-2 GB RAM).
+  airflow:
+    build:
+      context: ./airflow
+    image: borsa-airflow:2.10.5
+    container_name: borsa_airflow
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: Europe/Istanbul
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"   # DAG kurulur kurulmaz zamanlanmış çalışır
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Europe/Istanbul
+      AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Europe/Istanbul
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-borsa-yerel-gelistirme-anahtari}
+      AIRFLOW__WEBSERVER__WORKERS: "1"
+      # Arayüzün (Flask) DAG durumunu anlık okuyabilmesi için REST API'de kullanıcı/şifre girişi açık.
+      AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+      AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
+      AIRFLOW__CORE__PARALLELISM: "4"
+      # Airflow'un iç bilgileri 'airflow' veritabanında. (Şifrede @ : / gibi özel karakter kullanma.)
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/airflow
+      # Proje kodu container içinden veritabanına 'postgres' adıyla ve iç port 5432 ile bağlanır
+      # (.env içindeki localhost:5433 sadece senin bilgisayarın içindir).
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - ./:/opt/airflow/project          # proje kodu (src/), loglar ve raporlar burada
+      - airflow_logs:/opt/airflow/logs
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        python - <<'PY'
+        import os, psycopg2
+        c = psycopg2.connect(host="postgres", dbname="postgres", user=os.environ["POSTGRES_USER"],
+                             password=os.environ["POSTGRES_PASSWORD"])
+        c.autocommit = True
+        cur = c.cursor()
+        cur.execute("SELECT 1 FROM pg_database WHERE datname = 'airflow'")
+        if not cur.fetchone():
+            cur.execute("CREATE DATABASE airflow")
+            print("airflow veritabanı oluşturuldu")
+        PY
+        airflow db migrate
+        airflow users create --username "$$AIRFLOW_ADMIN_USER" --password "$$AIRFLOW_ADMIN_PASSWORD" \
+          --firstname Admin --lastname User --role Admin --email admin@example.com || true
+        airflow scheduler &
+        exec airflow webserver
+
+  # Web arayüzü (Flask + gunicorn). Varsayılan olarak yalnızca bu bilgisayardan erişilir (127.0.0.1).
+  # Ağdaki başkalarına açmak için .env'e WEB_BIND=0.0.0.0 ve APP_AUTH_USER / APP_AUTH_PASSWORD ekle (aşağıdaki README bölümü).
+  web:
+    build: .
+    image: borsa-app
+    container_name: borsa_web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      TZ: Europe/Istanbul
+      POSTGRES_HOST: postgres        # container içinden veritabanına bu adla ve iç portla bağlanır
+      POSTGRES_PORT: "5432"
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Tek seferlik komutlar için (ingest, train, predict ...). Kendiliğinden başlamaz; şöyle çalıştırılır:
+  #   docker compose run --rm tools python -m src.ingest
+  tools:
+    build: .
+    image: borsa-app
+    profiles: ["tools"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      TZ: Europe/Istanbul
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+
+volumes:
+  pgdata:
+  airflow_logs:

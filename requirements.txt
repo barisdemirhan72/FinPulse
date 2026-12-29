@@ -1,0 +1,21 @@
+# Veri çekme ve işleme
+yfinance
+pandas
+numpy
+
+# Veritabanı
+SQLAlchemy>=2.0
+psycopg2-binary
+python-dotenv
+
+# Makine öğrenmesi (Faz 5)
+scikit-learn
+lightgbm
+
+# Analiz / grafik (notebook'larda kullanacağız)
+matplotlib
+jupyter
+
+# Derin öğrenme (v2 modeli: Keras MLP). Kurulamazsa mlp atlanır, diğer modeller çalışır.
+tensorflow-cpu>=2.16
+keras>=3.0

@@ -1,0 +1,12 @@
+# Docker imajı için asıl bağımlılıklar (jupyter/matplotlib gibi not defteri paketleri burada YOK: imaj küçük kalsın).
+yfinance
+pandas
+numpy
+SQLAlchemy>=2.0
+psycopg2-binary
+python-dotenv
+scikit-learn
+lightgbm
+Flask>=3.0
+groq
+gunicorn
